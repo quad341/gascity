@@ -26,14 +26,16 @@ dependency handling and obtains a fresh exact-head review. There is no second
 implementation bead for this scope.
 
 The correction follows the existing readiness contract. Capability references
-name no bead and never block. Missing foreign-prefix targets must not acquire
-blocking force merely because they appeared in a batched read. Preserve the
-canonical distinction between unsplit stores and a split store's owner rule;
-do not skip a genuine blocker simply because its ID has another prefix.
-Actual same-prefix read failures still suppress the advisory reminder.
+name no bead and never block in either topology. In an unsplit store, missing
+foreign-prefix targets must not acquire blocking force merely because they
+appeared in a batched read. In a split store, a bead reference unresolved by
+every owner remains blocking; an owner-held target follows its status and work
+outcome. This includes explicit external bead references. Actual same-prefix
+read failures still suppress the advisory reminder.
 
-In the reviewer's fixture, A depends on `external:gascity:review-cap`, D depends
-on an absent other-prefix ID, and B depends on open same-store bead C:
+In the reviewer's unsplit fixture, A depends on
+`external:gascity:review-cap`, D depends on an absent other-prefix ID, and B
+depends on open same-store bead C:
 
 | Candidates | Expected ready selection |
 |---|---|
@@ -45,9 +47,12 @@ on an absent other-prefix ID, and B depends on open same-store bead C:
 
 The regression set covers scalar and batched readers, shared and split layouts,
 routed source selection, and a claimed molecule's capability-dependent entry
-step. Keep claimed-work priority, ready-only routing, entry-step order,
-dependency error handling, and existing blocker status/outcome behavior intact.
-Retain `TestStepReminderTreatsABlockerItCannotReadAsUnsatisfied`.
+step. The split cases assert the owner rule rather than reusing D's unsplit
+expectation: an open, closed-blocked or unresolved owner target blocks, while
+a satisfied owner target releases the candidate. Keep claimed-work priority,
+ready-only routing, entry-step order, dependency error handling, and existing
+blocker status/outcome behavior intact. Retain
+`TestStepReminderTreatsABlockerItCannotReadAsUnsatisfied`.
 
 ## Verification and limits
 

@@ -49,6 +49,25 @@ the box implementation must retain those CLI limits. The reachability ruling
 permits only an authenticated, temporary specific-address lane listener. Its
 pod-dial address must be confirmed for the current run.
 
+## Footprint ruling after the first probe
+
+Architect decision `ga-1cwqovng` dispositions the early stub STOP. Total VmRSS
+was 66,724–67,492 kB across five samples, above the original 51,200 kB tripwire.
+That result remains fired. The builder closed `ga-atpnevim` as a report `no-op`
+under the explicit ruling, without remeasuring or calling the old result PASS.
+
+The architect now defines box memory as **NF-RSS = RssAnon + RssShmem**, equal
+to VmRSS minus RssFile, using the box process's own `/proc/<pid>/status` units
+(1 kB = 1,024 bytes). The same five stub samples yield 13,304–13,432 kB NF-RSS.
+They describe the stub, not the still-unmeasured product box. P2 retains the
+one gc binary: no lean binary, sidecar or `Dockerfile.agent` change.
+
+The only implementation acceptance delta is final scope `ga-98y5hcwj`'s AC6
+and U-17 reporting protocol below. Core and provider criteria are unchanged;
+a harness RSS sampler, if added, follows that same protocol. No extra probe
+or work package is required. The attributed decision is recorded on the root
+with `needs-adr-sync` for maintainers; no ADR generator is run by PM.
+
 ## Work packages
 
 Six executable scopes retain separate acceptance criteria in their bead notes.
@@ -57,7 +76,7 @@ implementation bead duplicates that scope. No UI design work is required.
 
 | Scope | Bead | Intake and owner | Effort | Required output |
 |---|---|---|---|---|
-| Early box footprint | `ga-atpnevim` | `ready-to-build`, builder | Small | Temporary stub measurement, tripwire result and cleanup; report only |
+| Early box footprint | `ga-atpnevim` | `ready-to-build`, builder | Small | Completed report preserves the fired tripwire and architect disposition; no new probe |
 | Protocol, isolated handshake and core | `ga-ad6vticb` | `needs-tests`, validator then builder | Large | Green core, early handshake packet, writer, hub, box loop and hidden command |
 | Kubernetes integration | `ga-83quzk59` | `needs-tests`, validator then builder | Large | Ten-site adapter, config, Secret lifecycle, controller seam and limited RBAC |
 | Lane harness and measurement drivers | `ga-b2duv677` | `needs-tests`, validator then builder | Medium | Default-off lane switch and reproducible drivers with tested accounting |
@@ -75,7 +94,7 @@ coordination records, with `parent-record` and no execution intake label.
 | Condition | Bead | PM's required verification before closing |
 |---|---|---|
 | Plan published | `ga-80oklx1p` | Exact tracked plan committed, clean and remote-verified; complete package readback |
-| Core source ready | `ga-39gu42rt` | Successful stub report, resolvable green core and delivered packet; pin provider source |
+| Core source ready | `ga-39gu42rt` | Completed stub report/disposition, resolvable green core and delivered packet; pin provider source |
 | Integrated source ready | `ga-9vundh3i` | Resolvable integrated green source and generated/test evidence; pin harness and guidance sources |
 | Acceptance inputs ready | `ga-9rw5js4s` | Exact harness and guidance SHAs descend from integrated source, checks retained; pin assembly inputs |
 
@@ -145,13 +164,25 @@ printed lines, not exit zero; unmeasurable is not evidence. The feature leaves
 
 | Item | Requirement fixed by architect |
 |---|---|
-| Early box stub | Report idle VmRSS; above 50 MiB stops further implementation for architect disposition |
+| Early box stub | Original VmRSS tripwire fired; report closed under `ga-1cwqovng`, retaining that history and the NF-RSS readings |
 | M-hol | Real TLS/websocket, local host, N=200 for unloaded/saturated/throttled reader; all nine p50/p95/p99 values, ratio and host load. Saturated p95 ≤50 ms; deterministic writer priority is CI's test |
 | M-hol miss | Above 50 ms with load1 greater than nproc permits one further run, both retained; mail architect. No credits, second connection or smux before reply |
 | Controller memory | Five sessions, highest before/after at least 60 seconds idle: PASS ≤173,804 kB; AMBER through 180,224 kB continues with readings mailed; above that stops |
-| Box memory | Idle and after 100 execs are reported for rebasing; 25 MiB remains a proposal |
+| Box memory | NF-RSS: PASS ≤25,600 kB, AMBER through 51,200 kB (continue and mail readings), STOP above 51,200 kB at idle or after 100 execs. AC6 reports actual product-box figures; 25 MiB remains unrebased |
 | P2 apiserver result | Zero steady-state controller-identity pods/exec, immediate typed outage with no SPDY fallback; start-path execs remain |
 | Reconnect | Restart controller with five live sessions, report registration/recovery without pod recreation; no P3 50-box or 100 ms gate |
+
+For product-box AC6, collect at least five idle samples beginning at least
+60 seconds after startup, about 15 seconds apart, then at least five samples
+after the 100th exec finishes. Retain VmRSS, VmHWM, RssAnon, RssFile and
+RssShmem in every sample, plus container `memory.current` and `memory.stat`
+anon/file/file_mapped/kernel. Record PID, timestamps, load1, nproc, source SHA,
+image config and registry manifest identifiers, N and method. A reading above
+the NF-RSS STOP line stops final assembly and returns to the architect; this
+adds no prebuild gate. The controller retains its existing VmRSS growth rule,
+with RssAnon/RssFile beside it for context. Total/file RSS and cgroup readings
+stay visible; they are not substitute box acceptance metrics. Evidence of
+file-page charging causing pressure or eviction also reopens the ruling.
 
 Only CLEAN counted blocks support the audit verdict. Reuse `[orders] skip`,
 the 100 ms process census and P1's B1/B2/B3 accounting. Helpers can share the

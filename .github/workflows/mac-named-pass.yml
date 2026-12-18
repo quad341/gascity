@@ -1,0 +1,121 @@
+# Fork-only evidence workflow. Keep out of the release PR and upstream main.
+name: Worktree path native Mac named evidence
+'on':
+  push:
+    branches: [evidence/ga-cmdz04kt-mac-named-pass]
+  workflow_dispatch:
+    inputs:
+      head_sha:
+        description: Exact approved source or gate-record-only PR head to verify
+        required: true
+        default: '5236f558ae9cb0b6bb7d8aa167fe064801a75d06'
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ga-cmdz04kt-mac-named-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  mac-named:
+    name: ${{ matrix.name }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: unit
+            name: Mac / make test
+            install_claude: 'false'
+            install_tools: false
+            command: make test-mac
+          - key: cover
+            name: Mac / test-cover
+            install_claude: 'true'
+            install_tools: true
+            command: make test-cover-mac
+          - key: core
+            name: Mac / integration packages / core
+            install_claude: 'true'
+            install_tools: true
+            command: |
+              ./scripts/test-integration-shard packages-core-1-of-4
+              ./scripts/test-integration-shard packages-core-2-of-4
+              ./scripts/test-integration-shard packages-core-3-of-4
+              ./scripts/test-integration-shard packages-core-4-of-4
+    env:
+      GOFLAGS: -v
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: gastownhall/gascity
+          ref: ${{ inputs.head_sha || '5236f558ae9cb0b6bb7d8aa167fe064801a75d06' }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact checkout and native Mac host
+        env:
+          EXPECTED_HEAD: ${{ inputs.head_sha || '5236f558ae9cb0b6bb7d8aa167fe064801a75d06' }}
+          LANE_KEY: ${{ matrix.key }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse --verify 'HEAD^{commit}')" = "$EXPECTED_HEAD"
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+          {
+            printf 'EXPECTED_HEAD=%s\n' "$EXPECTED_HEAD"
+            printf 'ACTUAL_CHECKOUT=%s\n' "$(git rev-parse HEAD)"
+            printf 'SOURCE_REPOSITORY=gastownhall/gascity\n'
+            uname -a
+            sw_vers
+          } | tee "$RUNNER_TEMP/mac-named-$LANE_KEY.identity.log"
+      - uses: ./.github/actions/setup-gascity-macos
+        with:
+          dolt-version: '2.6.0'
+          bd-version: 'v1.4.0'
+          install-claude-cli: ${{ matrix.install_claude }}
+      - name: Install the unchanged official job's tools
+        if: matrix.install_tools
+        run: make install-tools
+      - name: Record Go identity and verbose flag
+        env:
+          LANE_KEY: ${{ matrix.key }}
+        run: |
+          {
+            go version
+            go env GOOS GOARCH GOVERSION GOFLAGS
+          } | tee -a "$RUNNER_TEMP/mac-named-$LANE_KEY.identity.log"
+      - name: Run unchanged native target with verbose outcomes
+        env:
+          LANE_KEY: ${{ matrix.key }}
+          NATIVE_COMMAND: ${{ matrix.command }}
+          OBSERVABLE_TEST_LOG: ${{ runner.temp }}/mac-named-${{ matrix.key }}.jsonl
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$NATIVE_COMMAND" > "$RUNNER_TEMP/mac-named-$LANE_KEY.command.sh"
+          bash -e -o pipefail "$RUNNER_TEMP/mac-named-$LANE_KEY.command.sh" 2>&1 | tee "$RUNNER_TEMP/mac-named-$LANE_KEY.stdout.log"
+      - name: Render the unit wrapper's raw JSON output without inventing results
+        if: always() && matrix.key == 'unit'
+        run: |
+          python3 - <<'PY_RENDER'
+          import json, os, pathlib
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          source = root / 'mac-named-unit.jsonl'
+          if source.is_file():
+              with source.open() as raw, (root / 'mac-named-unit.go.log').open('w') as output:
+                  for line in raw:
+                      event = json.loads(line)
+                      if event.get('Action') == 'output':
+                          output.write(event.get('Output', ''))
+          PY_RENDER
+      - name: Upload raw logs, source identity and command
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-named-${{ matrix.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mac-named-${{ matrix.key }}.*
+          if-no-files-found: error
+          retention-days: 14

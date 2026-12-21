@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/gastownhall/gascity/internal/doctor"
 )
 
 // newDoctorSelectorCity builds the same minimal, all-passing city the other
@@ -380,5 +382,47 @@ func TestDoctorCheckWithoutFixDoesNotRequireFixPrerequisites(t *testing.T) {
 	}
 	if got := resultNames(payload); !slices.Equal(got, []string{"packv2-import-state"}) {
 		t.Errorf("results = %v, want [packv2-import-state]", got)
+	}
+}
+
+func TestDoctorFixPrerequisiteGapsRespectsWorkspaceRegistration(t *testing.T) {
+	cases := []struct {
+		name       string
+		selected   []doctor.Check
+		registered []doctor.Check
+		want       []string
+	}{
+		{
+			name:       "unregistered prerequisite is not a gap",
+			selected:   []doctor.Check{failingWarmupCheck{name: "packv2-import-state"}},
+			registered: []doctor.Check{failingWarmupCheck{name: "packv2-import-state"}},
+		},
+		{
+			name:     "unselected registered prerequisite is a gap",
+			selected: []doctor.Check{failingWarmupCheck{name: "packv2-import-state"}},
+			registered: []doctor.Check{
+				failingWarmupCheck{name: "builtin-pack-imports"},
+				failingWarmupCheck{name: "packv2-import-state"},
+			},
+			want: []string{"packv2-import-state's fix needs builtin-pack-imports to run first (add --check builtin-pack-imports)"},
+		},
+		{
+			name: "selected registered prerequisite is not a gap",
+			selected: []doctor.Check{
+				failingWarmupCheck{name: "builtin-pack-imports"},
+				failingWarmupCheck{name: "packv2-import-state"},
+			},
+			registered: []doctor.Check{
+				failingWarmupCheck{name: "builtin-pack-imports"},
+				failingWarmupCheck{name: "packv2-import-state"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := doctorFixPrerequisiteGaps(tc.selected, tc.registered); !slices.Equal(got, tc.want) {
+				t.Fatalf("gaps = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

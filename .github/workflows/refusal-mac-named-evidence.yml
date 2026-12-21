@@ -1,0 +1,97 @@
+# PROPOSAL ONLY: fork-only supplemental evidence; never part of the release PR.
+name: Refusal fixture native Mac named evidence
+'on':
+  push:
+    branches: [evidence/ga-0nthg9xu-mac-named-pass]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ga-0nthg9xu-mac-named-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  mac-named:
+    name: Mac / cmd-gc process / shard 9 of 12 (named evidence)
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      GOFLAGS: -v
+      EXPECTED_HEAD: 'ea4a1cdebf6635f41f7602a8a4737e4549a17639'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: quad341/gascity
+          ref: 'ea4a1cdebf6635f41f7602a8a4737e4549a17639'
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact head and native Mac host
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --verify 'HEAD^{commit}')" = "$EXPECTED_HEAD"
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+          {
+            printf 'SOURCE_REPOSITORY=quad341/gascity\n'
+            printf 'ACTUAL_CHECKOUT=%s\n' "$(git rev-parse HEAD)"
+            uname -a
+            sw_vers
+          } | tee "$RUNNER_TEMP/refusal-mac.identity.log"
+      - uses: ./.github/actions/setup-gascity-macos
+        with:
+          dolt-version: '2.6.0'
+          bd-version: 'v1.4.0'
+          install-claude-cli: 'false'
+      - name: Record tool identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            go version
+            go env GOOS GOARCH GOVERSION GOFLAGS
+            command -v flock
+            command -v bash
+            /bin/bash --version
+          } | tee -a "$RUNNER_TEMP/refusal-mac.identity.log"
+      - name: Run unchanged official shard with verbose outcomes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          make test-cmd-gc-process-shard CMD_GC_PROCESS_SHARD=9 CMD_GC_PROCESS_TOTAL=12 \
+            CMD_GC_PROCESS_COUNT=1 CMD_GC_PROCESS_TIMEOUT=20m \
+            2>&1 | tee "$RUNNER_TEMP/refusal-mac.stdout.log"
+          git diff --exit-code
+      - name: Require parent and all eight native subtest PASS events
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY_VERIFY'
+          import json, os, pathlib, re
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          text = (root / 'refusal-mac.stdout.log').read_text()
+          parent = 'TestGcBeadsBdRefusesManagedStartInRefusedScopes'
+          names = [parent] + [parent + '/' + shape + '/' + action
+                             for shape in ('redirecting', 'stray')
+                             for action in ('start', 'restart', 'start-managed-refusal-alone', 'recover')]
+          verdicts = {}
+          for state, name in re.findall(r'^\s*--- (PASS|FAIL|SKIP): (\S+)', text, re.M):
+              verdicts.setdefault(name, []).append(state)
+          rows = [{'test': name, 'events': verdicts.get(name, []),
+                   'verified': bool(verdicts.get(name)) and set(verdicts[name]) == {'PASS'}}
+                  for name in names]
+          result = {'head': os.environ['EXPECTED_HEAD'], 'scope': 'supplemental native named evidence',
+                    'tests': rows, 'verified': all(row['verified'] for row in rows)}
+          (root / 'refusal-mac.results.json').write_text(json.dumps(result, indent=2) + '\n')
+          print(json.dumps(result, indent=2))
+          raise SystemExit(0 if result['verified'] else 1)
+          PY_VERIFY
+      - name: Retain raw logs, native identity and named verdicts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: refusal-mac-named-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/refusal-mac.*
+          if-no-files-found: error
+          retention-days: 14

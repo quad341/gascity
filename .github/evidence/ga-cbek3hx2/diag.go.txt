@@ -1,0 +1,62 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Temporary diagnostic: logs each decision of the managed stop path for a
+// stand-in whose port refuses connections.
+func TestZZDiagManagedStopOfRefusingStandIn(t *testing.T) {
+	cityPath := setupRecoveryTestCity(t)
+	layout, err := resolveManagedDoltRuntimeLayout(cityPath)
+	if err != nil {
+		t.Fatalf("layout: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(layout.ConfigFile), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(layout.ConfigFile, []byte("config\n"), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	server := launchFakeDoltSQLServer(t, layout.ConfigFile, fakeDoltSQLServerShape{})
+	pid := server.Process.Pid
+	t.Cleanup(func() { _ = server.Process.Kill(); _ = server.Wait() })
+	port := holdRefusingDoltTestPort(t)
+	p := strconv.Itoa(port)
+	writeRecoveryRuntimeState(t, cityPath, pid, port)
+
+	t.Logf("standin pid=%d port=%d testpid=%d", pid, port, os.Getpid())
+	t.Logf("layout=%+v", layout)
+	out, lerr := lsofOutput("-nP", "-iTCP:"+p, "-sTCP:LISTEN", "-t")
+	t.Logf("lsof listen -t: out=%q err=%v", out, lerr)
+	out, lerr = lsofOutput("-nP", "-iTCP:"+p)
+	t.Logf("lsof all states: out=%q err=%v", out, lerr)
+	t.Logf("findPortHolderPID=%d", findPortHolderPID(p))
+	mp, src := findManagedDoltPIDWithOptions(layout, p, false)
+	t.Logf("findManagedDoltPID=%d source=%q", mp, src)
+	t.Logf("managedPIDFromPSByConfig=%d", managedPIDFromPSByConfig(layout.ConfigFile))
+	lines := doltPSLines()
+	t.Logf("ps ax lines=%d", len(lines))
+	for _, line := range lines {
+		if strings.Contains(line, "dolt") {
+			t.Logf("ps ax line: %q", line)
+		}
+	}
+	args, aerr := processArgs(pid)
+	t.Logf("processArgs=%q err=%v", args, aerr)
+	t.Logf("containsProcessConfig=%v", containsProcessConfig(args, layout.ConfigFile))
+	owned, _, oerr := inspectManagedDoltOwnership(pid, layout)
+	t.Logf("ownership=%v err=%v", owned, oerr)
+	info, ierr := inspectManagedDoltProcess(cityPath, p)
+	t.Logf("inspection=%+v err=%v", info, ierr)
+	started := time.Now()
+	report, serr := stopManagedDoltProcess(cityPath, p)
+	t.Logf("stop report=%+v err=%v took=%s", report, serr, time.Since(started))
+	time.Sleep(time.Second)
+	t.Logf("after stop: standin alive=%v", pidAlive(pid))
+}

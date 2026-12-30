@@ -15,7 +15,11 @@ permissions:
 jobs:
   darwin-stop:
     if: ${{ github.repository != 'gastownhall/gascity' }}
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
       TREE: 5732aab85c9416506b2299219bf3dc92e5053db9
@@ -66,6 +70,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ always() }}
         with:
-          name: darwin-stop
+          name: darwin-stop-${{ matrix.runner }}
           path: out/
           if-no-files-found: error
